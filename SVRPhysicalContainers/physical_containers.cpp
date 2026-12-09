@@ -17,6 +17,8 @@
 #include "interaction_policy.h"
 #include <memory>
 #include "contact_policy.h"
+#include "QuickLootBridge.h"
+
 using namespace std::literals;
 static std::ofstream logFile;
 static std::atomic_bool gameReady=false;
@@ -129,7 +131,8 @@ struct MenuEvents final:RE::BSTEventSink<RE::MenuOpenCloseEvent>{
    menuState(1,e->opening);
   }else if(e->menuName==RE::LoadingMenu::MENU_NAME){
    std::lock_guard guard(stateMutex);
-   if(e->opening){menuState(4,true);restoreHidden();doors.clear();queuedActivation.clear();containerDiscoveryRequested.store(true);}
+   //added QLBridge::CloseAll(); 
+   if(e->opening){menuState(4,true);restoreHidden();doors.clear();queuedActivation.clear();QLBridge::CloseAll();containerDiscoveryRequested.store(true);}
    else menuState(4,false);
    logFile<<"loading menu="<<e->opening<<"; container tracking reset\n";logFile.flush();
   }else if(e->menuName==RE::LockpickingMenu::MENU_NAME){
@@ -396,10 +399,57 @@ static void update(){
   const auto& h=request.handle;
   lastInteraction=h;
   phase.store("native container activation");
-  bool success=ref->ActivateRef(player,0,nullptr,1,false);
+
+  //replaced ActivateRef here
+  bool success=false;
+  if(!request.lockpick && QLBridge::ready){QLBridge::Open(h);success=true;}
+  else success=ref->ActivateRef(player,0,nullptr,1,false);
+  //end replacement
   phase.store("after native container activation");
   logFile<<"activate ref="<<std::hex<<ref->GetFormID()<<std::dec<<" reason="<<(request.lockpick?"grab-lockpick":"opening-motion")<<" locked="<<ref->IsLocked()<<" accepted="<<success<<'\n';logFile.flush();
  }
+
+//QuickLoot IE menu hover that switches when multiple containers are open based on distance and disapear on distance.
+ {
+  // The QuickLoot menu follows the nearest physically-open container.
+  const float closeRange=150.f,openRange=100.f,switchMargin=10.f; // game units, about 70 per metre
+  std::vector<RE::ObjectRefHandle> candidates;
+  {
+   std::lock_guard guard(stateMutex);
+   for(auto& d:doors)if(d.activated && !d.locked)candidates.push_back(d.handle);
+  }
+  // Measure from each VR hand; fall back to the player if HIGGS hands aren't available.
+  std::vector<RE::NiPoint3> points;
+  if(auto api=HiggsAPI::g_higgs)for(bool left:{false,true})if(auto object=api->GetHandRigidBody(left))if(auto hand=object->AsBhkRigidBody())if(auto b=hand->GetRigidBody()){
+   auto p=read(b->motion.motionState.transform.translation);points.push_back({p.x*69.99125f,p.y*69.99125f,p.z*69.99125f});
+  }
+  if(points.empty())points.push_back(player->GetPosition());
+  auto distance=[&](RE::TESObjectREFR* r){
+   float best=1e30f;auto c=r->GetPosition();
+   for(auto& p:points){float dx=p.x-c.x,dy=p.y-c.y,dz=p.z-c.z;best=(std::min)(best,dx*dx+dy*dy+dz*dz);}
+   return std::sqrt(best);
+  };
+  auto shown=QLBridge::OpenHandles();
+  RE::ObjectRefHandle current;bool haveCurrent=false;
+  if(!shown.empty()){current=shown.back();haveCurrent=true;}
+  RE::ObjectRefHandle desired;bool haveDesired=false;float bestDist=1e30f,currentDist=1e30f;
+  for(auto& h:candidates)if(auto r=h.get()){
+   float dist=distance(r.get());
+   if(haveCurrent && h==current)currentDist=dist;
+   if(dist<bestDist){bestDist=dist;desired=h;haveDesired=true;}
+  }
+  // Need to be closer to start showing than to keep showing, so it doesn't flicker at the edge.
+  if(haveDesired && bestDist>(haveCurrent?closeRange:openRange))haveDesired=false;
+  // Stay on the current one unless another is clearly closer.
+  if(haveDesired && haveCurrent && currentDist<=closeRange && bestDist+switchMargin>=currentDist)desired=current;
+  bool alreadyShown=false;
+  if(haveDesired)for(auto& s:shown)if(s==desired)alreadyShown=true;
+  if(haveDesired && !alreadyShown)QLBridge::Open(desired);
+  for(auto& s:shown)if(!haveDesired || !(s==desired))QLBridge::Close(s);
+ }
+//end of new addition
+
+
  static auto nextDiscovery=std::chrono::steady_clock::time_point{};
  static RE::FormID lastCellId=0;
  const auto discoveryStart=std::chrono::steady_clock::now();
@@ -451,6 +501,10 @@ static void install(){
    door->SetModel(model.physical);supported.insert(door->GetFormID());break;
   }
  }
+ //bridge for quicklootIE menu when opening
+ bool ql=QLBridge::Init(supported);
+  logFile<<"QuickLoot IE API ready="<<ql<<'\n';logFile.flush();
+
  if(auto ui=RE::UI::GetSingleton())ui->AddEventSink<RE::MenuOpenCloseEvent>(&menuEvents);
  api->AddPrePhysicsStepCallback(physics);api->AddPostVrikPostHiggsCallback(update);api->AddPostVrikPostHiggsCallback(holdLatches);api->AddGrabbedCallback(grabbed);
  logFile<<"C2.13 MCM lockpick toggle; early inventory and grab-only lockpicking; gravity/rim-snap lids registered; patched base containers="<<supported.size()<<" models="<<std::size(MODELS)<<"; ordered anchors and shapes; CLUTTER leaves; scoped lockpick visibility; cell tracking reset\n";logFile.flush();
@@ -475,7 +529,8 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse){
   if(m->type==SKSE::MessagingInterface::kDataLoaded)install();
   else if(m->type==SKSE::MessagingInterface::kPreLoadGame || m->type==SKSE::MessagingInterface::kNewGame){
    gameReady.store(false);
-   std::lock_guard lock(stateMutex);restoreHidden();doors.clear();queuedActivation.clear();containerDiscoveryRequested.store(true);menuSuspended.store(false);
+   //added QLBride::CloseAll();
+   std::lock_guard lock(stateMutex);restoreHidden();doors.clear();queuedActivation.clear();QLBridge::CloseAll();containerDiscoveryRequested.store(true);menuSuspended.store(false);
    if(m->type==SKSE::MessagingInterface::kNewGame)gameReady.store(true);
   }else if(m->type==SKSE::MessagingInterface::kPostLoadGame){
    // SKSE dispatches the boolean as (void*)0 or (void*)1, not a pointer to a bool.
