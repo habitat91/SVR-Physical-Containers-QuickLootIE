@@ -1,6 +1,39 @@
-# SVRPhysicalContainers 0.2.13 Beta — source
+# SVR Physical Containers, QuickLoot IE edition
+
+Fork of SVR-Physical-Containers by danuapozdnyakov-boop
+(https://github.com/danuapozdnyakov-boop/SVR-Physical-Containers).
+This is a modified version, not the original.
+
+## What this fork changes
+- Physically opening a container shows QuickLoot IE's loot menu instead of
+  the vanilla container menu.
+- The menu follows the nearest open container, hides when you walk away,
+  and comes back when you return.
+- The normal activate button still opens the vanilla menu, so you can store
+  items.
+- Locked containers and lockpicking still use the original behavior.
+- CMakeLists.txt: added `third-party/installed-headers` to CommonLibVR's
+  include path, which a fresh build needed for `openvr.h` and `rapidcsv.h`.
+
+## Requirements
+- The original SVR Physical Containers mod (meshes and assets are not
+  included here).
+- QuickLoot IE (not QuickLoot EE) and HIGGS.
+- If you use VR Lockpicking, turn off its option to open the container after
+  unlocking, and reload the game after changing it.
+
+## Credits
+- Original mod and source: danuapozdnyakov-boop.
+- QuickLoot IE: MissCorruption and contributors. `QuickLootAPI.h` is copied
+  from their repository and stays under its MIT license.
+- Programming for this fork was assisted by AI.
+
+---
+
+# SVRPhysicalContainers 0.2.13 Beta - source
 
 Source matching the 0.2.13 Beta runtime archive. This repository is for code review and development; it is not an installable mod.
+The plugin DLL for this fork is distributed separately on the mod page.
 
 ## Changes in 0.2.13
 - Add an optional Lockpick on grab toggle via SkyUI VR and MCM Helper.
@@ -28,7 +61,9 @@ From an x64 Visual Studio developer shell:
     cmake -S . -B build -A x64 -DDEPS="C:/vcpkg/installed/x64-windows"
     cmake --build build --config Release
 
-Adjust the dependency path for your machine. A clean-machine build of this release CMake setup has not been independently verified; the supplied DLL was built from the matching plugin source using the author's MSVC environment. Do not assume identical executable hashes across compiler versions.
+Adjust the dependency path for your machine. A clean-machine build of this release CMake setup has not been independently verified; 
+Built successfully with VS 2022 and vcpkg DirectXTK and Xbyak; the installed-headers include path was needed for openvr.h and rapidcsv.h. 
+The supplied DLL was built from the matching plugin source using the author's MSVC environment. Do not assume identical executable hashes across compiler versions.
 
 ## Scope and validation
 Runtime: Skyrim VR 1.4.15 / SKSEVR. See README.txt and the source for requirements and limitations.
