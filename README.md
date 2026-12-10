@@ -19,7 +19,7 @@ This is a modified version, not the original.
 - The original SVR Physical Containers mod (meshes and assets are not
   included here).
 - QuickLoot IE (not QuickLoot EE) and HIGGS.
-- If you use VR Lockpicking, turn disable open the container after
+- If you use VR Lockpicking, disable opening the container after
   unlocking.
 
 ## Credits
